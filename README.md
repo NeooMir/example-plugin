@@ -1,91 +1,122 @@
-# Pole / NeoMir Python Plugin Documentation
+# Pole / NeoMir Python Plugin Guide (`example-plugin`)
 
-Template and architectural guide for developing **Python** plugins (utilizing GTK4 and Libadwaita user interfaces) for the Pole / NeoMir educational IDE.
+Official template and documentation for developing **Python** plugins (with optional GTK4 + Libadwaita UI and custom keybindings) for the **Pole** educational IDE.
+
+Related repositories:
+- **Pole IDE & Plugin Guide**: https://github.com/NeooMir/Pole
+- **Official Python SDK (`neoomir-pypole`)**: https://github.com/NeooMir/PyPole
+- **Official Rust Example Plugin**: https://github.com/NeooMir/rust-example-plugin
 
 ---
 
-## 1. Plugin Directory Structure
+## 1. Directory Structure
 
-Each plugin is organized as a standalone directory containing a `plugin.json` manifest and an executable entry point:
+Each plugin is placed in its own folder under `~/.local/share/neomir/plugins/<id>/` (or `/usr/share/neomir/plugins/<id>/`) or packaged as a `.plug` bundle:
 
 ```text
 example-plugin/
-├── meson.build               # Standalone Meson build configuration
-├── README.md                 # Plugin technical documentation
+├── meson.build               # Builds the .plug archive and installs assets
+├── README.md                 # Plugin developer documentation
 └── example/
-    ├── plugin.json           # Plugin metadata manifest
-    └── example_plugin.py     # Executable script (GTK4/Adwaita + IPC socket client)
+    ├── plugin.json           # Plugin manifest & declarative keybindings
+    └── example_plugin.py     # Executable GTK4/Libadwaita + IPC client script
 ```
 
-### Manifest: `plugin.json`
+---
+
+## 2. Manifest (`plugin.json`) & Declarative Keybindings
+
 ```json
 {
   "id": "example",
-  "name": "Python Example Plugin",
-  "version": "1.0.0",
+  "name": "Example Python Plugin",
+  "version": "1.1.0",
   "author": "NeoMir Team",
-  "description": "Standard boilerplate for creating Python plugins with Adwaita UI and IPC bridge.",
+  "description": "Boilerplate for creating Python plugins with GTK4/Libadwaita UI, IPC bridge, and custom keybindings.",
   "enabled": false,
-  "entry": "example_plugin.py"
+  "entry": "example_plugin.py",
+  "keybindings": [
+    {
+      "id": "example_zigzag",
+      "title": "Insert Zigzag Pattern",
+      "shortcut": "Ctrl+Shift+Z",
+      "snippet": "нц 3 раз\n  вправо\n  вниз\n  закрасить\nкц\n$CURSOR",
+      "python_snippet": "for _ in range(3):\n    right()\n    down()\n    paint()\n$CURSOR",
+      "emit_event": true
+    }
+  ]
 }
+```
+
+### Supported Keybinding Fields
+
+- `id`: Unique binding ID within the plugin.
+- `title`: Displayed in **Settings → Shortcuts** and the editor's **Insert** menu.
+- `shortcut`: Shortcut string (e.g., `"Ctrl+Shift+Z"`, `"F9"`). Users can override it in **Settings → Shortcuts**.
+- `snippet`: Text inserted in KuMir mode (`$CURSOR` sets cursor position; auto-indentation is preserved).
+- `python_snippet`: Text inserted in Python / Jupyter mode.
+- `console_exec`: Python code executed in the integrated Python console when triggered.
+- `ide_command`: Built-in IPC command (e.g., `"move_right"`) executed immediately inside the IDE.
+- `emit_event`: When `true`, queues an event readable via `poll_keybinding_events`.
+
+---
+
+## 3. Environment Variables & IPC Protocol
+
+When Pole launches a plugin process, it sets:
+- `NEOMIR_SOCKET` / `POLE_SOCKET` — Unix domain socket path (`$XDG_RUNTIME_DIR/neomir.sock` or `/tmp/neomir.sock`).
+- `POLE_PLUGIN_ID` — the plugin `id` from `plugin.json`.
+
+Requests and responses are newline-delimited JSON strings (`\n`):
+
+| Command (`cmd`) | Description | Payload Example |
+| :--- | :--- | :--- |
+| `up` / `down` / `left` / `right` | Move Robot one cell | `{"cmd": "up"}` |
+| `paint` | Paint current cell | `{"cmd": "paint"}` |
+| `reset` / `step_back` | Reset field / undo last step | `{"cmd": "reset"}` |
+| `get_state` | Query Robot coordinates & sensors | `{"cmd": "get_state"}` |
+| `turtle_forward` / `turtle_backward` | Move Turtle by `dist` pixels | `{"cmd": "turtle_forward", "dist": 50}` |
+| `turtle_left` / `turtle_right` | Rotate Turtle by `angle` degrees | `{"cmd": "turtle_left", "angle": 90}` |
+| `console_print` | Print text to Pole console | `{"cmd": "console_print", "text": "Hello\n"}` |
+| `exec_console` | Run Python code in integrated console | `{"cmd": "exec_console", "text": "right()"}` |
+| `register_keybinding` | Register or update a shortcut dynamically | `{"cmd": "register_keybinding", "plugin_id": "example", "id": "act", "title": "Act", "shortcut": "Ctrl+Shift+P", "snippet": "вправо\n"}` |
+| `poll_keybinding_events` | Drain queued trigger events for plugin | `{"cmd": "poll_keybinding_events", "plugin_id": "example"}` |
+| `list_keybindings` | List registered plugin shortcuts | `{"cmd": "list_keybindings", "plugin_id": "example"}` |
+| `unregister_keybinding` | Remove one dynamic shortcut | `{"cmd": "unregister_keybinding", "plugin_id": "example", "id": "act"}` |
+
+### Using `neoomir-pypole` SDK
+
+If you prefer using the `neoomir-pypole` package instead of writing raw socket code:
+
+```python
+from pypole import PoleClient, Robot
+
+client = PoleClient.default()
+robot = Robot(client=client)
+
+client.register_keybinding(
+    "patrol",
+    "Ctrl+Shift+P",
+    title="Patrol Step",
+    python_snippet="robot.right()\nrobot.paint()\n",
+)
 ```
 
 ---
 
-## 2. IPC Protocol Specification
+## 4. Building `.plug` Package & Installing
 
-Plugins communicate with the host Pole application over a local Unix Domain Socket:
-* **Environment Variable:** `NEOMIR_SOCKET` or `POLE_SOCKET` (injected by Pole upon process launch).
-* **Fallback Socket Path:** `$XDG_RUNTIME_DIR/neomir.sock` (or `/tmp/neomir.sock`).
-* **Frame Delimiter:** Newline-terminated JSON strings (`\n`).
-
-### API Command Reference
-
-| Command | Description | Payload Example |
-|---------|-------------|-----------------|
-| `up` / `down` / `left` / `right` | Move Robot actor by one cell | `{"cmd": "up"}` |
-| `paint` | Mark / paint current cell | `{"cmd": "paint"}` |
-| `reset` | Reset Robot actor to initial spawn position | `{"cmd": "reset"}` |
-| `step_back` | Revert actor movement by one step | `{"cmd": "step_back"}` |
-| `get_state` | Query coordinates, sensors, wall boundaries | `{"cmd": "get_state"}` |
-| `turtle_forward` | Move Turtle forward | `{"cmd": "turtle_forward", "dist": 50}` |
-| `turtle_left` / `turtle_right` | Turn Turtle heading angle | `{"cmd": "turtle_left", "angle": 90}` |
-| `console_print` | Stream log message to Pole console | `{"cmd": "console_print", "text": "Log\n"}` |
-| `console_clear` | Clear Pole console output | `{"cmd": "console_clear"}` |
-
-### Sample Response (`get_state`):
-```json
-{
-  "status": "ok",
-  "x": 2,
-  "y": 1,
-  "is_painted": false,
-  "crashed": false,
-  "wall_up": true,
-  "wall_down": false,
-  "wall_left": false,
-  "wall_right": false
-}
-```
-
----
-
-## 3. Building & Installation via Meson
-
-The plugin can be built and packaged using Meson and Ninja without external build dependencies.
-
-### Generate `.plug` Package Bundle:
 ```bash
 meson setup _build
 ninja -C _build
 ```
-This produces `_build/example.plug`.
 
-### Direct System Installation (Without Archive):
+This creates `_build/example.plug`.
+
+To install into the system plugin directory directly:
 ```bash
 ninja -C _build install
 ```
-Directly installs plugin assets to `$datadir/neomir/plugins/example/`.
 
-### Installation in Pole GUI:
-Open **Settings → Extensions Tab → Click "Install from File..." (Select .plug...)** and pick `example.plug` (or the folder directly).
+Or install `.plug` inside Pole GUI:
+**Settings → Extensions → Select .plug...** → choose `example.plug`.

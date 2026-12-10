@@ -1,9 +1,19 @@
 {
   "id": "example",
-  "name": "Пример плагина (Example Plugin)",
-  "version": "1.0.0",
+  "name": "Example Python Plugin",
+  "version": "1.1.0",
   "author": "NeoMir Team",
-  "description": "Базовый шаблон для создания плагинов к NeoMir. Демонстрирует работу с графическим интерфейсом GTK4/Adwaita и IPC-сокетом среды.",
+  "description": "Boilerplate for creating Python plugins with GTK4/Libadwaita UI, IPC bridge, and custom keybindings.",
   "enabled": false,
-  "entry": "example_plugin.py"
+  "entry": "example_plugin.py",
+  "keybindings": [
+    {
+      "id": "example_zigzag",
+      "title": "Insert Zigzag Pattern",
+      "shortcut": "Ctrl+Shift+Z",
+      "snippet": "нц 3 раз\n  вправо\n  вниз\n  закрасить\nкц\n$CURSOR",
+      "python_snippet": "for _ in range(3):\n    right()\n    down()\n    paint()\n$CURSOR",
+      "emit_event": true
+    }
+  ]
 }
